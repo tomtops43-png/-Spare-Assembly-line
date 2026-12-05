@@ -2872,6 +2872,11 @@
       <div class="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-white p-4 shadow-sm">
         <h2 class="text-xl font-bold text-slate-900">➕ เพิ่มรายการเข้าระบบ</h2>
         <p class="text-sm text-slate-500 mt-0.5">กรอกข้อมูลอะไหล่เพื่อเพิ่มหรืออัปเดตในระบบ</p>
+        <!-- โชว์ตอนเปิดมาจากปุ่ม "📋 คัดลอกเป็นรายการใหม่" ในหน้าต่างแก้ไข -->
+        <div id="manageCopyBanner" class="hidden mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2">
+          <p id="manageCopyBannerText" class="text-sm font-semibold text-indigo-800"></p>
+          <button id="manageCopyCancelBtn" type="button" class="h-8 rounded-lg border border-indigo-200 bg-white px-3 text-xs font-bold text-indigo-700 hover:bg-indigo-100">✕ ล้างฟอร์ม</button>
+        </div>
       </div>
       <form id="manageForm" class="space-y-4">
         <!-- Section 1: ข้อมูลพื้นฐาน -->
@@ -4868,6 +4873,7 @@
 
       <div class="shrink-0 flex gap-2 border-t border-slate-200 bg-white px-4 py-3 md:px-6">
         <button type="submit" form="editForm" class="eng-primary-btn flex-1 rounded-xl bg-blue-600 text-white px-4 py-2.5 font-semibold shadow-sm hover:bg-blue-700 transition">💾 บันทึก</button>
+        <button id="copyEditItemBtn" type="button" title="เปิดหน้าเพิ่มรายการ โดยเติมข้อมูลจากรายการนี้ไว้ให้ (รหัส NO ใหม่ ยอดคงเหลือ 0)" class="flex-1 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 px-4 py-2.5 font-semibold shadow-sm hover:bg-indigo-100 transition">📋 คัดลอกเป็นรายการใหม่</button>
         <button id="deleteEditItem" type="button" class="flex-1 rounded-xl bg-rose-600 text-white px-4 py-2.5 font-semibold shadow-sm hover:bg-rose-700 transition">🗑️ ลบ</button>
       </div>
     </div>
@@ -23790,6 +23796,9 @@ function inferRequestPriority(stock, min) {
         updateLineMenuVisibility();
       }
       if (lineMenuDockToggle) lineMenuDockToggle.classList.add('hidden');
+      editModalCurrentItem = item;
+      var copyEditItemBtn = document.getElementById('copyEditItemBtn');
+      if (copyEditItemBtn) copyEditItemBtn.classList.toggle('hidden', !hasPermission('manage_items'));
       document.getElementById('eNo').value = item.no || '';
       document.getElementById('eSheet').value = item.__sourceSheet || getCurrentSheetName();
       document.getElementById('eName').value = item.name || '';
@@ -23891,6 +23900,139 @@ function inferRequestPriority(stock, min) {
         }).catch(function(err) {
           console.warn('load full detail for edit failed', err);
         });
+      }
+    }
+
+    // ── 📋 คัดลอกเป็นรายการใหม่ ─────────────────────────────────────────
+    // เปิดหน้า "เพิ่มรายการเข้าระบบ" แล้วเติมข้อมูลจากรายการต้นแบบไว้ให้ เพื่อเพิ่มของรุ่นใกล้เคียง
+    // (เช่น Spindle 10A → 20A) โดยไม่ต้องพิมพ์ใหม่ทุกช่อง
+    // ไม่คัดลอก: รหัส NO (รันเลขใหม่ กันไปทับรายการเดิม), ยอดคงเหลือ (เริ่ม 0 แล้วรับเข้าตามปกติ ประวัติจะได้มีที่มา)
+    // และ Drawing/Datasheet/ใบเสนอราคา (เป็นเอกสารของชิ้นนั้นๆ)
+    // รูปหลักคัดลอกมาด้วยโดยใช้ไฟล์เดิมใน Drive (ไม่อัปโหลดซ้ำ) — เลือกไฟล์ใหม่ก็จะใช้รูปใหม่แทน
+    var editModalCurrentItem = null;
+    var manageCopySource = null;
+
+    function buildManageCopyFields(item) {
+      var src = item || {};
+      function txt(v) { return v == null ? '' : String(v); }
+      return {
+        mName: txt(src.name),
+        mModel: txt(src.model),
+        mBrand: txt(src.brand),
+        mCategory: txt(src.category),
+        mMax: txt(src.max),
+        mMin: txt(src.min),
+        mUnit: txt(src.unit),
+        mStock: '0',
+        mUnitPrice: txt(src.unit_price),
+        mCurrency: txt(src.currency) || 'THB',
+        mSupplier: txt(src.supplier),
+        mPriceUpdatedAt: txt(src.price_updated_at),
+        mPriceRemark: txt(src.price_remark)
+      };
+    }
+
+    function applyManageCopyImage(payload, copySource, hasNewFile) {
+      if (hasNewFile || !copySource || !copySource.image_main_url) return payload;
+      payload.photo = copySource.image_main_url;
+      payload.image_main = copySource.image_main_url;
+      payload.image_main_url = copySource.image_main_url;
+      payload.image_main_file_id = copySource.image_main_file_id || '';
+      return payload;
+    }
+
+    function setManageCopyBanner(source) {
+      var banner = document.getElementById('manageCopyBanner');
+      var text = document.getElementById('manageCopyBannerText');
+      if (!banner) return;
+      banner.classList.toggle('hidden', !source);
+      if (source && text) text.textContent = '📋 คัดลอกจาก NO ' + (source.no || '-') + (source.name ? ' — ' + source.name : '') + ' · แก้ชื่อ/รุ่นแล้วกดบันทึก (รหัส NO ใหม่ ยอดคงเหลือเริ่ม 0)';
+    }
+
+    function clearManageCopySource() {
+      manageCopySource = null;
+      setManageCopyBanner(null);
+    }
+
+    function fillManageCopyFields(item, onlyEmpty) {
+      var fields = buildManageCopyFields(item);
+      Object.keys(fields).forEach(function(id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        if (onlyEmpty && String(el.value || '').trim() !== '') return;
+        if (onlyEmpty && fields[id] === '') return;
+        el.value = fields[id];
+      });
+    }
+
+    function openCopyItemToManage(item) {
+      if (!item) return;
+      if (!hasPermission('manage_items')) return;
+      if (!editModal.classList.contains('hidden')) closeEditModal();
+      manageForm.reset();
+      setAttachmentLink('mDrawingView', '');
+      switchToManagePage();
+      var lineKey = lineOfItem(item);
+      if (manageLineSelect && lineKey && Array.prototype.some.call(manageLineSelect.options, function(o) { return o.value === lineKey; })) {
+        manageLineSelect.value = lineKey;
+      }
+      populateManageSheetOptions(true, manageLineSelect ? manageLineSelect.value : lineKey);
+      var srcSheet = String(item.__sourceSheet || item.subLine || '').trim();
+      if (manageSheetSelect && srcSheet && Array.prototype.some.call(manageSheetSelect.options, function(o) { return o.value === srcSheet; })) {
+        manageSheetSelect.value = srcSheet;
+      }
+      syncManageCoilSizeVisibility();
+      fillManageCopyFields(item, false);
+      var mCoil = document.getElementById('mCoilSize');
+      var mCoilOther = document.getElementById('mCoilSizeOther');
+      var coilVal = canonicalCoilSize(item.coil_size || item.machine_model || '');
+      if (coilVal === '-') coilVal = '';
+      if (mCoil && coilVal && !document.getElementById('mCoilSizeWrap').classList.contains('hidden')) {
+        var presets = Array.prototype.map.call(mCoil.options, function(o) { return o.value; });
+        if (presets.indexOf(coilVal) === -1) {
+          mCoil.value = 'Other';
+          if (mCoilOther) { mCoilOther.value = coilVal; mCoilOther.classList.remove('hidden'); }
+        } else {
+          mCoil.value = coilVal;
+        }
+      }
+      fillLocationSelect(document.getElementById('mLocation'), manageFormLineKey(), item.category, item.location);
+      manageCopySource = {
+        no: item.no,
+        name: item.name,
+        line: lineKey,
+        machines: item.machines,
+        image_main_url: String(item.image_main_url || item.image_main || item.photo || '').trim(),
+        image_main_file_id: String(item.image_main_file_id || '').trim()
+      };
+      var preview = document.getElementById('mImageMainPreview');
+      if (preview) {
+        if (manageCopySource.image_main_url) {
+          preview.src = toSafeImageUrl(manageCopySource.image_main_url, 800);
+          preview.setAttribute('data-fallback-src', getSecondaryDriveImageUrl(manageCopySource.image_main_url) || '');
+        } else {
+          preview.src = FALLBACK_IMAGE;
+        }
+      }
+      setManageCopyBanner(manageCopySource);
+      manageNoInput.value = '';
+      lastAutoGeneratedManageNo = '';
+      applyAutoManageNo(true);
+      manageMessage.className = 'mt-3 text-sm text-indigo-600';
+      manageMessage.textContent = 'คัดลอกข้อมูลจาก NO ' + (item.no || '-') + ' แล้ว — ตรวจ/แก้ชื่อ รุ่น แล้วกดบันทึก';
+      window.scrollTo(0, 0);
+      setTimeout(function() {
+        var nameInput = document.getElementById('mName');
+        if (nameInput) { nameInput.focus(); nameInput.select(); }
+      }, 50);
+      // รายการ lite ไม่มีราคา/Supplier — ดึงข้อมูลเต็มมาเติมเฉพาะช่องที่ยังว่าง
+      if (item.__isLite && typeof loadFullPartDetail === 'function') {
+        var copyingNo = item.no;
+        loadFullPartDetail(item).then(function(fullItem) {
+          if (!fullItem || !manageCopySource || manageCopySource.no !== copyingNo) return;
+          fillManageCopyFields(fullItem, true);
+          if (!manageCopySource.image_main_file_id && fullItem.image_main_file_id) manageCopySource.image_main_file_id = String(fullItem.image_main_file_id);
+        }).catch(function(err) { console.warn('load full detail for copy failed', err); });
       }
     }
 
@@ -24247,6 +24389,9 @@ function inferRequestPriority(stock, min) {
         quotation_url: document.getElementById('mQuotationUrl').value.trim(),
         coil_size: (function(){ var v=document.getElementById('mCoilSize').value.trim(); if (v==='Other') v=document.getElementById('mCoilSizeOther').value.trim(); return canonicalCoilSize(v) || '-'; })()
       };
+      applyManageCopyImage(payload, manageCopySource, !!mainFile);
+      // เครื่องที่ใช้ — คัดลอกตามต้นแบบเฉพาะเมื่อยังอยู่ไลน์เดิม (ไลน์อื่นชื่อเครื่องไม่ตรงกัน)
+      if (manageCopySource && manageCopySource.machines && manageCopySource.line === selectedManageLine) payload.machines = manageCopySource.machines;
       console.log('[location][manage payload]', { no: payload.no, sheet: payload.sheet, location: payload.location });
       manageMessage.className = 'mt-3 text-sm text-emerald-600';
       manageMessage.textContent = 'เข้าคิวบันทึกรายการแล้ว ระบบจะอัปโหลดต่อเบื้องหลัง';
@@ -24279,6 +24424,7 @@ function inferRequestPriority(stock, min) {
             if (sheetSelector && sheetSelector.value !== selectedManageSheet) sheetSelector.value = selectedManageSheet;
             if ((res.mode || '').toLowerCase() === 'create') {
               manageForm.reset();
+              clearManageCopySource();
               document.getElementById('mImageMainPreview').src = FALLBACK_IMAGE;
               setAttachmentLink('mDrawingView', '');
               populateManageLineOptions(true);
@@ -27912,6 +28058,18 @@ if (dashboardPage) {
       if (!editModal.classList.contains('hidden')) return closeEditModal();
     });
     document.getElementById('deleteEditItem').addEventListener('click', deleteEditModalItem);
+    document.getElementById('copyEditItemBtn').addEventListener('click', function() { openCopyItemToManage(editModalCurrentItem); });
+    document.getElementById('manageCopyCancelBtn').addEventListener('click', function() {
+      manageForm.reset();
+      clearManageCopySource();
+      document.getElementById('mImageMainPreview').src = FALLBACK_IMAGE;
+      populateManageLineOptions(true);
+      populateManageSheetOptions(true);
+      applyAutoManageNo(true);
+      manageMessage.textContent = '';
+    });
+    // ฟอร์มถูกล้าง (บันทึกเสร็จ/ลบ/กดล้าง) = จบโหมดคัดลอก ไม่งั้นรอบถัดไปจะติดรูปของต้นแบบไปด้วย
+    manageForm.addEventListener('reset', clearManageCopySource);
     openFilterSheetBtn.addEventListener('click', function(){
       categoryFilterMobile.value = categoryFilter.value;
       statusFilterMobile.value = statusFilter.value;
