@@ -24727,6 +24727,7 @@ function inferRequestPriority(stock, min) {
           (canManageItems || canDeleteItems ?
             '<div class="absolute right-2 top-3 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">' +
               (canManageItems ? '<button data-edit-key="' + itemKey + '" class="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white/90 text-xs shadow-sm backdrop-blur" title="Edit">✏️</button>' : '') +
+              (canManageItems ? '<button data-copy-key="' + itemKey + '" class="flex h-7 w-7 items-center justify-center rounded-lg border border-indigo-200 bg-white/90 text-xs shadow-sm backdrop-blur" title="คัดลอกเป็นรายการใหม่">📋</button>' : '') +
               (canDeleteItems ? '<button data-delete-no="' + item.no + '" class="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-200 bg-white/90 text-xs shadow-sm backdrop-blur" title="Delete">🗑️</button>' : '') +
             '</div>'
           : '') +
@@ -24739,6 +24740,7 @@ function inferRequestPriority(stock, min) {
       Array.prototype.slice.call(desktopCardGrid.querySelectorAll('[data-receive-no]')).forEach(function(btn){btn.addEventListener('click', function(e){e.preventDefault();e.stopPropagation();var f=resolveCardItem(btn); if(f) openQuickReceiveModal(f); else openQuickReceiveModal(btn.getAttribute('data-receive-no'));});});
       Array.prototype.slice.call(desktopCardGrid.querySelectorAll('[data-cart-add-no]')).forEach(function(btn){btn.addEventListener('click', function(e){e.preventDefault();e.stopPropagation(); var f=resolveCardItem(btn); if(!f){var no=btn.getAttribute('data-cart-add-no'); var sheet=btn.getAttribute('data-cart-add-sheet')||''; f=partsData.filter(function(p){return String(p.no)===String(no)&&(!sheet||String(p.__sourceSheet||'')===sheet);})[0];} if(!f||safeNum(f.stock)<=0) return; addItemToIssueCart(f,1);});});
       Array.prototype.slice.call(desktopCardGrid.querySelectorAll('[data-edit-key]')).forEach(function(btn){btn.addEventListener('click', function(e){e.preventDefault();e.stopPropagation(); var f=findItemByIdentityKey(btn.getAttribute('data-edit-key')); if(f) openEditModal(f);});});
+      Array.prototype.slice.call(desktopCardGrid.querySelectorAll('[data-copy-key]')).forEach(function(btn){btn.addEventListener('click', function(e){e.preventDefault();e.stopPropagation(); var f=findItemByIdentityKey(btn.getAttribute('data-copy-key')); if(f) openCopyItemToManage(f);});});
       Array.prototype.slice.call(desktopCardGrid.querySelectorAll('[data-delete-no]')).forEach(function(btn){btn.addEventListener('click', function(e){e.preventDefault();e.stopPropagation(); var f=resolveCardItem(btn); if(f) deleteItemResolved(f); else deleteItemByNo(btn.getAttribute('data-delete-no'));});});
       desktopCardGrid.onclick = function(e) {
         var target = e.target;
@@ -24832,8 +24834,9 @@ function inferRequestPriority(stock, min) {
             : '')) +
             (canReceive ? '<button data-mobile-receive-no="' + item.no + '" class="mt-1.5 flex w-full items-center justify-center gap-1 rounded-lg border-2 border-emerald-300 bg-emerald-50 py-2 text-xs font-bold text-emerald-700" title="รับเข้า"><span>📥</span><span>รับเข้า</span></button>' : '') +
           '</div>' +
-          (canManageItems || canDeleteItems ? '<div class="border-t border-slate-100 grid grid-cols-2 gap-1 p-2">' +
+          (canManageItems || canDeleteItems ? '<div class="border-t border-slate-100 grid ' + (canManageItems ? 'grid-cols-3' : 'grid-cols-2') + ' gap-1 p-2">' +
             (canManageItems ? '<button data-mobile-edit-key="' + itemKey + '" class="rounded-lg border border-slate-200 bg-white py-1.5 text-xs text-slate-400" title="Edit">✏️ แก้ไข</button>' : '<span></span>') +
+            (canManageItems ? '<button data-mobile-copy-key="' + itemKey + '" class="rounded-lg border border-indigo-100 bg-white py-1.5 text-xs text-indigo-500" title="คัดลอกเป็นรายการใหม่">📋 คัดลอก</button>' : '') +
             (canDeleteItems ? '<button data-mobile-delete-no="' + item.no + '" class="rounded-lg border border-rose-100 bg-white py-1.5 text-xs text-rose-400" title="Delete">🗑️ ลบ</button>' : '<span></span>') +
           '</div>' : '') +
         '</article>';
@@ -24889,6 +24892,15 @@ function inferRequestPriority(stock, min) {
           var editKey = mobileEditBtn.getAttribute('data-mobile-edit-key');
           var editFound = findItemByIdentityKey(editKey);
           if (editFound) openEditModal(editFound);
+          return;
+        }
+
+        var mobileCopyBtn = target.closest('[data-mobile-copy-key]');
+        if (mobileCopyBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          var copyFound = findItemByIdentityKey(mobileCopyBtn.getAttribute('data-mobile-copy-key'));
+          if (copyFound) openCopyItemToManage(copyFound);
           return;
         }
 
