@@ -58,3 +58,10 @@ assert(open.includes("hasPermission('manage_items')"), 'ต้องเช็ค
 assert(html.includes("manageForm.addEventListener('reset', clearManageCopySource);"), 'ล้างฟอร์มแล้วต้องจบโหมดคัดลอก');
 
 console.log('copy-item-to-manage: ok');
+
+// ── ปุ่มคัดลอกในหน้าดูรายละเอียดด้วย ──
+assert(html.includes('id="detailCopyItemBtn"'), 'ต้องมีปุ่มคัดลอกในหน้าดูรายละเอียด');
+assert(html.includes("openCopyItemToManage(currentDetailModalItem)"), 'ปุ่มในหน้ารายละเอียดต้องคัดลอกรายการที่เปิดดูอยู่');
+assert(/detailCopyItemBtn\.classList\.toggle\('hidden', !hasPermission\('manage_items'\)\)/.test(grab('openDetailModal')), 'ปุ่มโชว์เฉพาะคนที่มีสิทธิ์เพิ่มรายการ');
+assert(open.includes('closeDetailModal()'), 'กดคัดลอกแล้วต้องปิดหน้ารายละเอียด');
+console.log('copy-item-to-manage (detail): ok');

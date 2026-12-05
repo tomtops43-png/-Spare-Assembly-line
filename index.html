@@ -4900,6 +4900,8 @@
           <button id="detailAddToCartBtn" type="button" class="h-10 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-blue-700 transition">🛒 Add to issue cart</button>
           <!-- ติดดาวได้จาก Detail ด้วย — อะไหล่ที่หมดสต็อกจะเข้า cart ไม่ได้ แต่เป็นตัวที่ "ต้องสั่ง" ที่สุด -->
           <button id="detailStarBtn" type="button" class="star-toggle-btn h-10 rounded-xl border px-4 text-sm font-bold transition" style="border-color:#d1d5db;background:#ffffff;color:#6b7280;">☆ ติดดาว</button>
+          <!-- คัดลอกเป็นรายการใหม่ — โชว์เฉพาะคนที่มีสิทธิ์เพิ่มรายการ (ตัวเดียวกับปุ่มในหน้าต่างแก้ไข) -->
+          <button id="detailCopyItemBtn" type="button" title="เปิดหน้าเพิ่มรายการ โดยเติมข้อมูลจากรายการนี้ไว้ให้ (รหัส NO ใหม่ ยอดคงเหลือ 0)" class="hidden h-10 rounded-xl border border-indigo-200 bg-indigo-50 px-4 text-sm font-bold text-indigo-700 hover:bg-indigo-100 transition">📋 คัดลอกเป็นรายการใหม่</button>
           <a id="detailViewPhoto" href="#" target="_blank" rel="noopener" class="hidden h-10 items-center rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition">🖼️ View Photo</a>
           <a id="detailViewDrawing" href="#" target="_blank" rel="noopener" class="hidden h-10 items-center rounded-xl border border-blue-300 bg-blue-50 px-3 text-sm font-semibold text-blue-700 hover:bg-blue-100 transition">📐 View Drawing</a>
           <a id="detailViewDatasheet" href="#" target="_blank" rel="noopener" class="hidden h-10 items-center rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 transition">📄 View Datasheet</a>
@@ -23969,6 +23971,7 @@ function inferRequestPriority(stock, min) {
       if (!item) return;
       if (!hasPermission('manage_items')) return;
       if (!editModal.classList.contains('hidden')) closeEditModal();
+      if (!detailModal.classList.contains('hidden')) closeDetailModal();
       manageForm.reset();
       setAttachmentLink('mDrawingView', '');
       switchToManagePage();
@@ -24989,6 +24992,8 @@ function inferRequestPriority(stock, min) {
       detailModalCurrentNo = item.no;
       currentDetailModalItem = item;
       syncDetailStarBtn(item);
+      var detailCopyItemBtn = document.getElementById('detailCopyItemBtn');
+      if (detailCopyItemBtn) detailCopyItemBtn.classList.toggle('hidden', !hasPermission('manage_items'));
       document.getElementById('detailName').textContent = item.name || '-';
       document.getElementById('detailNo').textContent = item.no || '-';
       document.getElementById('detailModel').textContent = item.model || '-';
@@ -28059,6 +28064,7 @@ if (dashboardPage) {
     });
     document.getElementById('deleteEditItem').addEventListener('click', deleteEditModalItem);
     document.getElementById('copyEditItemBtn').addEventListener('click', function() { openCopyItemToManage(editModalCurrentItem); });
+    document.getElementById('detailCopyItemBtn').addEventListener('click', function() { openCopyItemToManage(currentDetailModalItem); });
     document.getElementById('manageCopyCancelBtn').addEventListener('click', function() {
       manageForm.reset();
       clearManageCopySource();
