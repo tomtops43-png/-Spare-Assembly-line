@@ -65,3 +65,10 @@ assert(html.includes("openCopyItemToManage(currentDetailModalItem)"), 'ปุ่
 assert(/detailCopyItemBtn\.classList\.toggle\('hidden', !hasPermission\('manage_items'\)\)/.test(grab('openDetailModal')), 'ปุ่มโชว์เฉพาะคนที่มีสิทธิ์เพิ่มรายการ');
 assert(open.includes('closeDetailModal()'), 'กดคัดลอกแล้วต้องปิดหน้ารายละเอียด');
 console.log('copy-item-to-manage (detail): ok');
+
+// ── ปุ่มคัดลอกบนการ์ดหน้า Stock (เดสก์ท็อป + มือถือ) — เฉพาะคนที่มีสิทธิ์เพิ่มรายการ ──
+assert(/canManageItems \? '<button data-copy-key="' \+ itemKey/.test(html), 'การ์ดเดสก์ท็อปต้องมีปุ่มคัดลอก');
+assert(html.includes("querySelectorAll('[data-copy-key]')") && html.includes("openCopyItemToManage(f)"), 'ปุ่มบนการ์ดเดสก์ท็อปต้องผูกกับ openCopyItemToManage');
+assert(/canManageItems \? '<button data-mobile-copy-key="' \+ itemKey/.test(html), 'การ์ดมือถือต้องมีปุ่มคัดลอก');
+assert(html.includes("closest('[data-mobile-copy-key]')") && html.includes('openCopyItemToManage(copyFound)'), 'ปุ่มบนการ์ดมือถือต้องผูกกับ openCopyItemToManage');
+console.log('copy-item-to-manage (card): ok');
