@@ -1373,9 +1373,14 @@
     .ms-ready { position:relative; overflow:hidden; background:linear-gradient(135deg,#d1fae5,#a7f3d0); color:#047857; border-color:#34d399; }
     .ms-ready::after { content:''; position:absolute; top:0; left:-60%; width:40%; height:100%; background:linear-gradient(90deg,transparent,rgba(255,255,255,.85),transparent); animation:newArrivalShine 2.6s ease-in-out infinite; }
     .ms-parts { display:flex; flex-direction:column; gap:5px; }
-    .ms-part { display:flex; align-items:center; gap:8px; border-radius:10px; padding:6px 8px; background:var(--soft); border:1px solid var(--bd); font-size:12px; }
+    .ms-part { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; border-radius:10px; padding:6px 8px; background:var(--soft); border:1px solid var(--bd); font-size:12px; }
     .ms-part-name { flex:1; min-width:0; font-weight:600; color:#334155; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .ms-part-name small { font-weight:500; color:var(--dim); }
+    .ms-part-pr { flex-basis:100%; min-width:0; font-size:11px; font-weight:600; color:#1d4ed8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ms-part-pr b { font-weight:800; }
+    .ms-part-pr.late { color:#b45309; }
+    .ms-part-pr.very-late { color:#e11d48; }
+    .ms-part-pr.none { color:#b45309; font-weight:500; }
     .ms-stock { flex:none; border-radius:8px; padding:2px 7px; font-family:var(--fnum); font-size:12px; font-weight:700; }
     .ms-stock.ok { background:#d1fae5; color:#047857; }
     .ms-stock.bad { background:#ffe4e6; color:#be123c; }
@@ -19187,6 +19192,7 @@ function inferRequestPriority(stock, min) {
           '<br><span style="font-size:12px">Admin เพิ่มได้ที่ จัดการ → Admin → เครื่องจักรต่อไลน์</span></div>';
         return;
       }
+      ptEnsureOnOrderLoaded();
       var shown = msFilteredMachines();
       var html = msGroupLines().map(function(line) {
         var lineAll = msState.machines.filter(function(m) { return m.line === line; });
@@ -19218,7 +19224,34 @@ function inferRequestPriority(stock, min) {
         else chip = '<span class="ms-stock ' + (st.stock >= qty ? 'ok' : 'bad') + '" title="' + (st.live ? 'สต็อกปัจจุบัน' : 'สต็อก ณ ตอนบันทึก') + '">' +
           String(st.stock) + '/' + String(qty) + (st.live ? '' : '*') + '</span>';
       }
-      return '<div class="ms-part"><span class="ms-part-name">' + escHtml(p.name) + (p.model && p.model !== '-' ? ' <small>' + escHtml(p.model) + '</small>' : '') + '</span>' + chip + '</div>';
+      return '<div class="ms-part"><span class="ms-part-name">' + escHtml(p.name) + (p.model && p.model !== '-' ? ' <small>' + escHtml(p.model) + '</small>' : '') + '</span>' + chip + msPartPrHtml(p) + '</div>';
+    }
+
+    // จำนวนวันนับจากวันเปิด PR ('yyyy-MM-dd HH:mm:ss' เวลาไทย) ถึงตอนนี้
+    function msDaysSince(ts) {
+      var t = new Date(String(ts || '').replace(' ', 'T') + '+07:00').getTime();
+      return isNaN(t) ? null : Math.max(Math.floor((Date.now() - t) / 86400000), 0);
+    }
+    // บรรทัดใต้อะไหล่ที่รออยู่: เปิด PR ไปตอนไหน รอมากี่วัน (ข้อมูลจากระบบติดตาม PR ตัวเดียวกับป้าย "กำลังสั่ง" หน้า Stock)
+    function msPartPrHtml(p) {
+      if (!p || !ptData || !ptData.open) return '';
+      var item = msFindPartItem(p) || { name: p.name, model: p.model };
+      var lines = ptOnOrderLinesForItem(item);
+      if (!lines.length) {
+        // อะไหล่ในระบบที่สต็อกยังไม่พอ และยังไม่มี PR ค้าง → เตือนให้เปิด PR
+        return !p.manual && !msPartHasEnough(p) ? '<span class="ms-part-pr none">⚠️ ยังไม่เปิด PR</span>' : '';
+      }
+      var first = lines.reduce(function(a, l) { return String(l.created_at || '9') < String(a.created_at || '9') ? l : a; }, lines[0]);
+      var days = msDaysSince(first.created_at);
+      var cls = days === null ? '' : (days > 14 ? ' very-late' : (days > 7 ? ' late' : ''));
+      var tip = lines.map(function(l) {
+        return l.pr_id + ' · เปิด ' + String(l.created_at || '-').slice(0, 16) + ' · ' + ((PT_STATUS[l.pr_status] || {}).label || l.pr_status) +
+          (l.po_no ? ' · PO ' + l.po_no : '') + ' · ค้างรับ ' + ptFmtNum(l.qty_outstanding) + ' ' + (l.unit || 'PCS');
+      }).join('\n');
+      return '<span class="ms-part-pr' + cls + '" title="' + escHtml(tip) + '">🧾 ' + escHtml(first.pr_id) + (lines.length > 1 ? ' +' + (lines.length - 1) : '') +
+        (first.created_at ? ' · เปิด ' + escHtml(msDateLabel(String(first.created_at).slice(0, 10))) : '') +
+        (days !== null ? ' · รอ <b>' + days + ' วัน</b>' : '') +
+        ' · ' + escHtml((PT_STATUS[first.pr_status] || {}).label || first.pr_status) + '</span>';
     }
 
     // วันที่ 'yyyy-MM-dd' → 'dd/MM' และวันนี้ตามเวลาไทย (ใช้เช็ค "เลยกำหนดเปลี่ยน")
@@ -20239,6 +20272,8 @@ function inferRequestPriority(stock, min) {
         ptOnOrderFetch.loading = false;
         ptOnOrderFetch.at = Date.now();
         if (stockPage && !stockPage.classList.contains('hidden')) applyFilters(false);
+        var msPage = document.getElementById('machineStatusPage');
+        if (msPage && !msPage.classList.contains('hidden') && typeof msRenderBoard === 'function') msRenderBoard();
       });
     }
     function ptOnOrderLinesForItem(item) {
