@@ -61,7 +61,7 @@ const sheetMod = buildModule(
     grabFn('extractDriveFileId'),
     grabFn('xpBuildPartPhotoSheet')
   ]),
-  '{ xpBuildPartPhotoSheet: xpBuildPartPhotoSheet, setLang: function(l) { xpFilters.lang = l; } }'
+  '{ xpBuildPartPhotoSheet: xpBuildPartPhotoSheet, setLang: function(l) { xpFilters.lang = l; }, setCustomerMode: function(on) { xpFilters.customerMode = on; } }'
 );
 
 const items = [
@@ -95,6 +95,20 @@ assert.strictEqual(photo.rowImages[1].dataUrl, 'data:image/jpeg;base64,BBB', '�
   assert(photo.table.headers.indexOf(h) > -1, 'ชีตรูปต้องมีคอลัมน์ ' + h);
 });
 assert.strictEqual(photo.table.headers[0], 'รูป', 'คอลัมน์รูปต้องเป็นคอลัมน์แรก (ที่วางรูป)');
+// ราคาอ้างอิง: ดูรูปแล้วรู้ราคาได้ในชีตเดียว (ราคาต่อหน่วยล่าสุดจาก Master)
+const priceIdx = photo.table.headers.indexOf('ราคาอ้างอิง');
+assert(priceIdx > -1, 'ชีตรูปต้องมีคอลัมน์ราคาอ้างอิง');
+assert(photo.table.money[priceIdx], 'ราคาอ้างอิงต้องจัดรูปแบบเป็นเงิน');
+assert(photo.table.headers.indexOf('สกุลเงิน') > -1, 'ต้องมีสกุลเงินคู่กับราคา');
+const priced = sheetMod.xpBuildPartPhotoSheet([Object.assign({}, items[0], { unit_price: '1250.5', currency: 'THB' }), items[2]], imgRes);
+assert.strictEqual(priced.table.rows[0][priceIdx], 1250.5, 'ราคาอ้างอิงต้องมาจาก unit_price ของรายการนั้น');
+assert.strictEqual(priced.table.rows[1][priceIdx], '', 'รายการที่ยังไม่ลงราคาต้องว่าง ไม่ใช่ 0');
+// โหมดลูกค้า: ตัดราคาออกเหมือนชีตอื่น
+sheetMod.setCustomerMode(true);
+const photoCust = sheetMod.xpBuildPartPhotoSheet(items, imgRes);
+assert.strictEqual(photoCust.table.headers.indexOf('ราคาอ้างอิง'), -1, 'โหมดลูกค้าต้องไม่มีราคาอ้างอิง');
+assert.strictEqual(photoCust.table.headers.indexOf('สกุลเงิน'), -1, 'โหมดลูกค้าต้องไม่มีสกุลเงิน');
+sheetMod.setCustomerMode(false);
 assert.strictEqual(photo.table.rows[0][0], '', 'ช่องคอลัมน์รูปต้องว่างไว้ให้รูปทับ');
 // โหมดอังกฤษ
 sheetMod.setLang('en');

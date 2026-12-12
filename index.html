@@ -30891,6 +30891,8 @@ if (dashboardPage) {
       '11 รูปอะไหล่': '11 Part Photos',
       'รูป': 'Photo',
       'ลิงก์รูป': 'Photo Link',
+      'ราคาอ้างอิง': 'Reference Price',
+      'ราคาต่อหน่วยล่าสุดใน Master ใช้อ้างอิงเท่านั้น — ราคาซื้อจริงดูจากใบเสนอราคา/PO': 'Latest unit price in Master, for reference only — the actual purchase price is on the quotation / PO',
       'รูปย่อของอะไหล่ที่ฝังมาในไฟล์ (ย่อจากรูปต้นฉบับใน Google Drive ให้ไฟล์ไม่บวม)': 'Thumbnail of the part embedded in this file (downscaled from the original in Google Drive to keep the file small)',
       'ลิงก์รูปต้นฉบับใน Google Drive — เปิดดูขนาดเต็มได้': 'Link to the original photo in Google Drive — open it to see full size',
       'กำลังดึงรูปอะไหล่...': 'Fetching part photos...',
@@ -31531,6 +31533,8 @@ if (dashboardPage) {
       '11 รูปอะไหล่': '11 备件照片',
       'รูป': '照片',
       'ลิงก์รูป': '照片链接',
+      'ราคาอ้างอิง': '参考价格',
+      'ราคาต่อหน่วยล่าสุดใน Master ใช้อ้างอิงเท่านั้น — ราคาซื้อจริงดูจากใบเสนอราคา/PO': 'Master 中最新的单价，仅供参考 — 实际采购价以报价单 / PO 为准',
       'รูปย่อของอะไหล่ที่ฝังมาในไฟล์ (ย่อจากรูปต้นฉบับใน Google Drive ให้ไฟล์ไม่บวม)': '文件内嵌的备件缩略图（已从 Google Drive 原图缩小以减小文件体积）',
       'ลิงก์รูปต้นฉบับใน Google Drive — เปิดดูขนาดเต็มได้': 'Google Drive 原图链接 — 打开可查看原尺寸',
       'กำลังดึงรูปอะไหล่...': '正在获取备件照片...',
@@ -33809,7 +33813,8 @@ if (dashboardPage) {
       'ครั้งที่ตกใต้ Min': 'จำนวนครั้งที่ยอดหลังทำรายการต่ำกว่า Min ของตัวเอง (เหตุการณ์จริงจาก Log)',
       'ส่วนต่าง (%)': '(ราคาสูงสุด − ราคาต่ำสุด) ÷ ราคาต่ำสุด × 100 ของอะไหล่ชิ้นเดียวกัน',
       'รูป': 'รูปย่อของอะไหล่ที่ฝังมาในไฟล์ (ย่อจากรูปต้นฉบับใน Google Drive ให้ไฟล์ไม่บวม)',
-      'ลิงก์รูป': 'ลิงก์รูปต้นฉบับใน Google Drive — เปิดดูขนาดเต็มได้'
+      'ลิงก์รูป': 'ลิงก์รูปต้นฉบับใน Google Drive — เปิดดูขนาดเต็มได้',
+      'ราคาอ้างอิง': 'ราคาต่อหน่วยล่าสุดใน Master ใช้อ้างอิงเท่านั้น — ราคาซื้อจริงดูจากใบเสนอราคา/PO'
     };
     function xpBuildDictionary(sheets) {
       var rows = [];
@@ -34767,6 +34772,10 @@ if (dashboardPage) {
         { label: 'ตำแหน่งเก็บ', key: 'location' },
         { label: 'คงเหลือ', key: 'stock', type: 'num' },
         { label: 'หน่วย', key: 'unit' },
+        // ราคาอ้างอิง = ราคาต่อหน่วยล่าสุดใน Master — ดูรูปแล้วรู้ราคาโดยไม่ต้องสลับไปชีต Master
+        // โหมดลูกค้าต้องตัดออกเหมือนคอลัมน์ราคาชีตอื่น
+        { label: 'ราคาอ้างอิง', key: 'unit_price', type: 'money', sensitive: true },
+        { label: 'สกุลเงิน', key: 'currency', sensitive: true },
         { label: 'ลิงก์รูป', key: 'image_main_url' }
       ];
       var withImg = [];
