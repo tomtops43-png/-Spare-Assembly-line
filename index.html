@@ -3970,6 +3970,20 @@
       </div>
     </div>
 
+    <!-- กล่องกรอกชื่อ (ผู้เบิก/หัวหน้าแผนก) แทน window.prompt -->
+    <div id="mxNameDialog" class="fixed inset-0 z-[10002] items-center justify-center bg-slate-900/60 p-4" style="display:none;">
+      <form id="mxNameForm" class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+        <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-blue-100 text-2xl">👤</div>
+        <h3 id="mxNameTitle" class="text-center text-lg font-bold text-slate-900">เพิ่มชื่อ</h3>
+        <p class="mt-1 text-center text-xs text-slate-400">ระบบจะจำชื่อนี้ไว้ให้เลือกครั้งต่อไป</p>
+        <input id="mxNameInput" type="text" maxlength="60" autocomplete="off" class="mt-4 h-11 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" placeholder="พิมพ์ชื่อ" />
+        <div class="mt-5 flex gap-3">
+          <button id="mxNameCancel" type="button" style="flex:1;border-radius:12px;border:1.5px solid #e2e8f0;background:#fff;padding:10px;font-size:14px;font-weight:600;color:#374151;cursor:pointer;">ยกเลิก</button>
+          <button type="submit" style="flex:1;border-radius:12px;border:none;background:#2563eb;padding:10px;font-size:14px;font-weight:700;color:#ffffff;cursor:pointer;">เพิ่ม</button>
+        </div>
+      </form>
+    </div>
+
     <div id="purchaseHistoryImportModal" class="fixed inset-0 z-[125] hidden items-start justify-center overflow-y-auto bg-slate-900/70 p-3 md:p-6">
       <div class="my-3 w-full max-w-7xl rounded-2xl bg-white p-4 shadow-2xl md:p-5">
         <div class="flex flex-wrap items-center justify-between gap-3"><div><h3 class="text-xl font-bold">Import PR PDF</h3><p class="text-sm text-slate-500">อัปโหลด PDF จาก PR Report เดิม ตรวจ Preview แล้วจึง Confirm Import</p></div><button id="purchaseHistoryImportClose" type="button" class="h-9 w-9 rounded-full border border-slate-300">×</button></div>
@@ -18272,15 +18286,45 @@ function inferRequestPriority(stock, min) {
       sel.value = value && list.indexOf(value) >= 0 ? value : '';
       sel.setAttribute('data-prev', sel.value);
     }
+    // กล่องกรอกชื่อของระบบเอง (แทน window.prompt) — Enter = เพิ่ม, Esc/กดพื้นหลัง = ยกเลิก
+    var mxNameCancelFn = null;
+    function mxAskName(title) {
+      return new Promise(function(resolve) {
+        var dlg = document.getElementById('mxNameDialog'), form = document.getElementById('mxNameForm'),
+            input = document.getElementById('mxNameInput'), cancel = document.getElementById('mxNameCancel');
+        if (!dlg || !form || !input) { resolve(String(window.prompt(title) || '')); return; }
+        document.getElementById('mxNameTitle').textContent = title;
+        input.value = '';
+        dlg.style.display = 'flex';
+        setTimeout(function() { input.focus(); }, 0);
+        function done(v) {
+          dlg.style.display = 'none';
+          form.removeEventListener('submit', onSubmit);
+          cancel.removeEventListener('click', onCancel);
+          mxNameCancelFn = null;
+          document.removeEventListener('keydown', onKey, true);
+          resolve(v);
+        }
+        function onSubmit(e) { e.preventDefault(); done(input.value); }
+        function onCancel() { done(''); }
+        function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); done(''); } }
+        form.addEventListener('submit', onSubmit);
+        cancel.addEventListener('click', onCancel);
+        mxNameCancelFn = onCancel;
+        document.addEventListener('keydown', onKey, true);
+      });
+    }
     function mxNamesOnChange(kind) {
       var f = MX_NAMES_FIELDS[kind], sel = mxEl(f.id), st = mxNamesLoad();
       if (sel.value === MX_NAMES_ADD) {
-        var name = String(window.prompt('ชื่อ' + f.label + 'ใหม่') || '').replace(/\s+/g, ' ').trim();
-        if (!name) { sel.value = sel.getAttribute('data-prev') || ''; return; }
-        if (st[f.list].indexOf(name) < 0) st[f.list].push(name);
-        st[f.last] = name;
-        mxNamesSave(st);
-        mxNamesRender(kind, name);
+        mxAskName('เพิ่มชื่อ' + f.label).then(function(raw) {
+          var name = String(raw || '').replace(/\s+/g, ' ').trim();
+          if (!name) { sel.value = sel.getAttribute('data-prev') || ''; return; }
+          if (st[f.list].indexOf(name) < 0) st[f.list].push(name);
+          st[f.last] = name;
+          mxNamesSave(st);
+          mxNamesRender(kind, name);
+        });
         return;
       }
       sel.setAttribute('data-prev', sel.value);
@@ -18902,6 +18946,8 @@ function inferRequestPriority(stock, min) {
         form.addEventListener('input', mxSaveDraft);
         form.addEventListener('change', mxSaveDraft);
       }
+      var nameDlg = document.getElementById('mxNameDialog');
+      if (nameDlg) bindBackdropClose(nameDlg, function() { if (mxNameCancelFn) mxNameCancelFn(); });
       Object.keys(MX_NAMES_FIELDS).forEach(function(kind) {
         var sel = mxEl(MX_NAMES_FIELDS[kind].id);
         if (sel) sel.addEventListener('change', function() { mxNamesOnChange(kind); });
