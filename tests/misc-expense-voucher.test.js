@@ -36,7 +36,7 @@ assert.strictEqual(api.mxBahtText(11000000), 'สิบเอ็ดล้าน�
 
 // ทั้งบิลออกเป็นใบเดียว: แถว VAT ไปลงช่อง Vat ไม่ใช่รายการสินค้า, ค่าจัดส่งยังเป็นรายการ
 const bill = [
-  { expense_id: 'E1', bill_id: 'B1', date: '2026-09-03', line: 'H9', category: 'น็อต/สกรู/ฮาร์ดแวร์', item_name: 'น็อต M8', qty: 10, unit: 'ตัว', unit_price: 12, total_amount: 120, vendor: 'ร้านไทยวัสดุ', receipt_no: 'INV-01', created_by: 'สมชาย' },
+  { expense_id: 'E1', bill_id: 'B1', date: '2026-09-03', line: 'H9', category: 'น็อต/สกรู/ฮาร์ดแวร์', item_name: 'น็อต M8', qty: 10, unit: 'ตัว', unit_price: 12, total_amount: 120, vendor: 'ร้านไทยวัสดุ', receipt_no: 'INV-01', created_by: 'admin', paid_by: 'สมชาย' },
   { expense_id: 'E2', bill_id: 'B1', date: '2026-09-03', line: 'H9', category: 'ค่าจัดส่ง', item_name: 'ค่าจัดส่ง', qty: 1, unit: 'ครั้ง', total_amount: 50, vendor: 'ร้านไทยวัสดุ' },
   { expense_id: 'E3', bill_id: 'B1', date: '2026-09-03', line: 'H9', category: 'ภาษีมูลค่าเพิ่ม (VAT)', item_name: 'ภาษีมูลค่าเพิ่ม 7%', qty: 1, unit: 'ครั้ง', total_amount: 11.9, vendor: 'ร้านไทยวัสดุ' }
 ];
@@ -55,7 +55,11 @@ assert.strictEqual(api.mxVoucherData([{ item_name: 'ประแจ', qty: 4, to
 // ไลน์ที่ไม่รู้ว่าตรงแผนกไหน ปล่อยให้ติ๊กเอง ดีกว่าติ๊กผิด
 assert.strictEqual(api.mxVoucherData([{ line: 'Arc Chute', item_name: 'x', qty: 1, total_amount: 1 }]).chargedDept, '');
 
-const out = api.mxVoucherHtml(d, '12/10/2026');
+// ผู้เบิก: paid_by ที่เท่ากับชื่อผู้ใช้ (ระบบใส่ให้เอง/นามแฝง) ต้องไม่โผล่ในใบ
+assert.strictEqual(d.requester, 'สมชาย');
+assert.strictEqual(api.mxVoucherData([{ item_name: 'x', qty: 1, total_amount: 1, created_by: 'admin', paid_by: 'admin' }]).requester, '');
+const out = api.mxVoucherHtml({ ...d, deptHead: 'Detbodin' }, '12/10/2026');
+assert(/\( <span class="ed" contenteditable="true">Detbodin<\/span> \)/.test(out), 'หัวหน้าแผนกต้องขึ้นในใบ');
 // ฟอร์มกระดาษ Rev.02 (ใบเบิกจ่ายฟอร์มใหม่)
 ['ใบเบิกจ่าย / 付款申请单', '津荣电子科技（泰国）有限公司', 'วันที่เบิก 申请日期 :', 'ชื่อเจ้าหนี้:', 'วันที่ชำระเงิน:', 'เลขที่.:',
   'สกุลเงิน/币别', '付款方式(จ่าย)', 'เลขที่บัญชี:', 'จำนวนเงิน<br>金额', 'หมายเหตุ 备注 :', 'VAT 7%', 'WHT', 'ตัวเขียน大写：', 'ยอดรวม合计',
@@ -75,6 +79,11 @@ assert(!blank.includes('0.00'), 'ใบเปล่าต้องไม่ม�
 
 // ── ปุ่มในหน้าค่าใช้จ่ายสิ้นเปลือง ──────────────────────────────────────────
 assert(htmlLf.includes('id="miscExpenseVoucherBlankBtn"'), 'ต้องมีปุ่มพิมพ์ใบเบิกเปล่า');
+// ผู้เบิก/หัวหน้าแผนก: dropdown เพิ่มชื่อได้ จำไว้ ไม่ดึงจากผู้ใช้ และต้องครบก่อนบันทึก
+assert(htmlLf.includes('id="miscExpenseRequester"') && htmlLf.includes('id="miscExpenseDeptHead"'), 'ต้องมี dropdown ผู้เบิก/หัวหน้าแผนก');
+assert(htmlLf.includes("st.headLast = 'Detbodin'"), 'หัวหน้าแผนกค่าเริ่มต้น Detbodin');
+assert(htmlLf.includes("setMiscExpenseFormMessage('ยังไม่ได้เลือกผู้เบิก'") && htmlLf.includes("setMiscExpenseFormMessage('ยังไม่ได้เลือกหัวหน้าแผนก'"), 'ไม่ครบต้องบันทึกไม่ได้');
+assert(htmlLf.includes('paid_by: requester'), 'ผู้เบิกต้องส่งไปเก็บใน Paid By');
 assert(htmlLf.includes('data-mx-voucher="'), 'แต่ละแถวต้องมีปุ่มพิมพ์ใบเบิก');
 assert(htmlLf.includes("printMiscExpenseVoucher(voucherBtn.getAttribute('data-mx-voucher'))"));
 assert(/rows = billId \? miscExpenseCache\.filter\(function\(r\) \{ return String\(r\.bill_id \|\| ''\) === billId; \}\) : \[item\];/.test(htmlLf),

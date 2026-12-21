@@ -4176,6 +4176,15 @@
           <input type="hidden" id="miscExpenseReceiptUrl" />
           <img id="miscExpenseReceiptPreview" alt="รูปบิล" class="mt-2 hidden max-h-40 rounded-lg border border-slate-200" />
         </div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label class="text-sm font-semibold text-slate-700">ผู้เบิก <span class="text-rose-500">*</span>
+            <select id="miscExpenseRequester" class="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3"></select>
+            <span class="text-[10px] font-normal text-slate-400">ชื่อที่จะขึ้นในใบเบิกจ่าย (ไม่ดึงจากชื่อผู้ใช้) · เลือก "➕ เพิ่มชื่อใหม่" แล้วระบบจำไว้ให้</span>
+          </label>
+          <label class="text-sm font-semibold text-slate-700">หัวหน้าแผนก <span class="text-rose-500">*</span>
+            <select id="miscExpenseDeptHead" class="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3"></select>
+          </label>
+        </div>
         <label class="block text-sm font-semibold text-slate-700">หมายเหตุ
           <textarea id="miscExpenseRemark" rows="2" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="หมายเหตุ (ถ้ามี)"></textarea>
         </label>
@@ -18235,6 +18244,53 @@ function inferRequestPriority(stock, min) {
       }
     }
 
+    // รายชื่อผู้เบิก/หัวหน้าแผนก — จำไว้ในเครื่อง (ไม่ดึงจากชื่อผู้ใช้ เพราะบางบัญชีเป็นนามแฝง)
+    var MX_NAMES_KEY = 'spare_misc_expense_names';
+    var MX_NAMES_ADD = '__add__';
+    var MX_NAMES_FIELDS = {
+      requester: { id: 'miscExpenseRequester', list: 'requesters', last: 'requesterLast', label: 'ผู้เบิก' },
+      head: { id: 'miscExpenseDeptHead', list: 'heads', last: 'headLast', label: 'หัวหน้าแผนก' }
+    };
+    function mxNamesLoad() {
+      var st = {};
+      try { st = JSON.parse(localStorage.getItem(MX_NAMES_KEY) || '{}') || {}; } catch (e) { st = {}; }
+      if (!Array.isArray(st.requesters)) st.requesters = [];
+      if (!Array.isArray(st.heads) || !st.heads.length) st.heads = ['Detbodin'];
+      if (typeof st.headLast !== 'string' || !st.headLast) st.headLast = 'Detbodin'; // ค่าเริ่มต้นหัวหน้าแผนก
+      if (typeof st.requesterLast !== 'string') st.requesterLast = '';
+      return st;
+    }
+    function mxNamesSave(st) { try { localStorage.setItem(MX_NAMES_KEY, JSON.stringify(st)); } catch (e) {} }
+    function mxNamesRender(kind, value) {
+      var f = MX_NAMES_FIELDS[kind], sel = mxEl(f.id), st = mxNamesLoad();
+      if (!sel) return;
+      var list = st[f.list].slice();
+      if (value && list.indexOf(value) < 0) list.push(value);
+      sel.innerHTML = '<option value="">— เลือก' + f.label + ' —</option>' +
+        list.map(function(n) { return '<option value="' + escHtml(n) + '">' + escHtml(n) + '</option>'; }).join('') +
+        '<option value="' + MX_NAMES_ADD + '">➕ เพิ่มชื่อใหม่…</option>';
+      sel.value = value && list.indexOf(value) >= 0 ? value : '';
+      sel.setAttribute('data-prev', sel.value);
+    }
+    function mxNamesOnChange(kind) {
+      var f = MX_NAMES_FIELDS[kind], sel = mxEl(f.id), st = mxNamesLoad();
+      if (sel.value === MX_NAMES_ADD) {
+        var name = String(window.prompt('ชื่อ' + f.label + 'ใหม่') || '').replace(/\s+/g, ' ').trim();
+        if (!name) { sel.value = sel.getAttribute('data-prev') || ''; return; }
+        if (st[f.list].indexOf(name) < 0) st[f.list].push(name);
+        st[f.last] = name;
+        mxNamesSave(st);
+        mxNamesRender(kind, name);
+        return;
+      }
+      sel.setAttribute('data-prev', sel.value);
+      if (sel.value) { st[f.last] = sel.value; mxNamesSave(st); }
+    }
+    function mxNamesInit(requester) {
+      mxNamesRender('requester', requester === undefined ? mxNamesLoad().requesterLast : requester);
+      mxNamesRender('head', mxNamesLoad().headLast);
+    }
+
     function mxFillNewForm(draft) {
       var today = new Date();
       mxEl('miscExpenseDate').value = (draft && draft.date) || (today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0'));
@@ -18289,6 +18345,8 @@ function inferRequestPriority(stock, min) {
         mxEl('miscExpenseVendor').value = expense.vendor || '';
         mxEl('miscExpenseReceiptNo').value = expense.receipt_no || '';
         mxEl('miscExpenseRemark').value = expense.remark || '';
+        // paid_by ที่เท่ากับชื่อผู้ใช้คือค่าที่ระบบใส่ให้เองตอนไม่ได้กรอก (อาจเป็นนามแฝง) — ไม่เอามาเป็นผู้เบิก
+        mxNamesInit(String(expense.paid_by || '') !== String(expense.created_by || '') ? String(expense.paid_by || '') : '');
         setMiscExpenseReceipt(expense.receipt_url || '');
         mxRowState = [mxNewRow({
           category: expense.category, item_name: expense.item_name, qty: expense.qty,
@@ -18297,6 +18355,7 @@ function inferRequestPriority(stock, min) {
       } else {
         var draft = mxLoadDraft();
         mxFillNewForm(draft);
+        mxNamesInit();
         if (draft) showQuickToast('ดึงข้อมูลที่กรอกค้างไว้กลับมาแล้ว', 'success');
       }
       mxRenderRows();
@@ -18354,6 +18413,10 @@ function inferRequestPriority(stock, min) {
         if (!it.item_name) { setMiscExpenseFormMessage('รายการที่ ' + (i + 1) + ': ยังไม่ได้กรอกชื่อรายการ', 'error'); return Promise.resolve(); }
         if (!(Number(it.qty) > 0)) { setMiscExpenseFormMessage('รายการที่ ' + (i + 1) + ': จำนวนต้องมากกว่า 0', 'error'); return Promise.resolve(); }
       }
+      var requester = String(mxEl('miscExpenseRequester').value || '').trim();
+      var deptHead = String(mxEl('miscExpenseDeptHead').value || '').trim();
+      if (!requester || requester === MX_NAMES_ADD) { setMiscExpenseFormMessage('ยังไม่ได้เลือกผู้เบิก', 'error'); mxEl('miscExpenseRequester').focus(); return Promise.resolve(); }
+      if (!deptHead || deptHead === MX_NAMES_ADD) { setMiscExpenseFormMessage('ยังไม่ได้เลือกหัวหน้าแผนก', 'error'); mxEl('miscExpenseDeptHead').focus(); return Promise.resolve(); }
       var billTotal = items.reduce(function(sum, it) { return sum + Number(it.total_amount || 0); }, 0);
       if (!expenseId && billTotal < 0) { setMiscExpenseFormMessage('ส่วนลดมากกว่ายอดรวมของบิลไม่ได้', 'error'); return Promise.resolve(); }
       var base = {
@@ -18362,7 +18425,8 @@ function inferRequestPriority(stock, min) {
         vendor: mxEl('miscExpenseVendor').value,
         receipt_no: mxEl('miscExpenseReceiptNo').value,
         receipt_url: mxEl('miscExpenseReceiptUrl').value,
-        remark: mxEl('miscExpenseRemark').value
+        remark: mxEl('miscExpenseRemark').value,
+        paid_by: requester
       };
       var payload = expenseId
         ? Object.assign({ action: 'updateMiscExpense', expense_id: expenseId, reason: mxEl('miscExpenseReason').value,
@@ -18511,7 +18575,8 @@ function inferRequestPriority(stock, min) {
         receiptNo: String(first.receipt_no || ''),
         date: String(first.date || '').slice(0, 10),
         line: String(first.line || ''),
-        requester: String(first.created_by || ''),
+        // ผู้เบิก = ชื่อที่เลือกในฟอร์ม (paid_by) — ถ้าเท่ากับชื่อผู้ใช้ (ระบบใส่ให้เองตอนไม่ได้กรอก/นามแฝง) ไม่เอามาโชว์
+        requester: String(first.paid_by || '') !== String(first.created_by || '') ? String(first.paid_by || '') : '',
         remark: String(first.remark || ''),
         items: items,
         subtotal: subtotal,
@@ -18583,7 +18648,7 @@ function inferRequestPriority(stock, min) {
         '<table class="sg"><tr>' +
           '<td>ผู้เบิก 申请人：<div class="nm">( <span' + ed('', e(d.requester)) + '</span> )</div></td>' +
           '<td>แผนกผู้เบิก 申请部门 :<div class="nm"><span' + ed('', e(d.line ? 'Line ' + d.line : '')) + '</span></div></td>' +
-          '<td>หัวหน้าแผนก 部门核准人：<div class="nm">( <span' + ed('', '') + '</span> )</div></td>' +
+          '<td>หัวหน้าแผนก 部门核准人：<div class="nm">( <span' + ed('', e(d.deptHead || '')) + '</span> )</div></td>' +
         '</tr></table>' +
         '<table class="ap"><tr>' +
           '<td>แผนกบัญชี<br>财务负责人 :<div class="ln"></div></td>' +
@@ -18729,6 +18794,7 @@ function inferRequestPriority(stock, min) {
         rows = billId ? miscExpenseCache.filter(function(r) { return String(r.bill_id || '') === billId; }) : [item];
       }
       var d = mxVoucherData(rows);
+      d.deptHead = mxNamesLoad().headLast;
       var now = new Date();
       var appDate = String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0') + '/' + now.getFullYear();
       var win = window.open('', '_blank');
@@ -18754,7 +18820,8 @@ function inferRequestPriority(stock, min) {
         vendor: mxEl('miscExpenseVendor').value,
         receipt_no: mxEl('miscExpenseReceiptNo').value,
         remark: mxEl('miscExpenseRemark').value,
-        created_by: currentUser ? (currentUser.username || currentUser.name || '') : ''
+        created_by: currentUser ? (currentUser.username || currentUser.name || '') : '',
+        paid_by: String(mxEl('miscExpenseRequester').value || '').replace('__add__', '')
       };
       printMiscExpenseVoucher('', items.map(function(it) { return Object.assign({}, base, it); }));
     }
@@ -18835,6 +18902,10 @@ function inferRequestPriority(stock, min) {
         form.addEventListener('input', mxSaveDraft);
         form.addEventListener('change', mxSaveDraft);
       }
+      Object.keys(MX_NAMES_FIELDS).forEach(function(kind) {
+        var sel = mxEl(MX_NAMES_FIELDS[kind].id);
+        if (sel) sel.addEventListener('change', function() { mxNamesOnChange(kind); });
+      });
       var previewBtn = mxEl('miscExpensePreviewVoucher');
       if (previewBtn) previewBtn.addEventListener('click', previewMiscExpenseVoucher);
       var clearDraftBtn = mxEl('miscExpenseClearDraft');
@@ -18846,6 +18917,7 @@ function inferRequestPriority(stock, min) {
           setMiscExpenseReceipt('');
           setMiscExpenseFormMessage('');
           mxFillNewForm(null);
+          mxNamesInit();
           mxRenderRows();
         });
       });
