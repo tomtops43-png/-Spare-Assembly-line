@@ -84,6 +84,8 @@ assert(htmlLf.includes('id="miscExpenseRequester"') && htmlLf.includes('id="misc
 assert(htmlLf.includes("st.headLast = 'Detbodin'"), 'หัวหน้าแผนกค่าเริ่มต้น Detbodin');
 assert(htmlLf.includes("setMiscExpenseFormMessage('ยังไม่ได้เลือกผู้เบิก'") && htmlLf.includes("setMiscExpenseFormMessage('ยังไม่ได้เลือกหัวหน้าแผนก'"), 'ไม่ครบต้องบันทึกไม่ได้');
 assert(htmlLf.includes('paid_by: requester'), 'ผู้เบิกต้องส่งไปเก็บใน Paid By');
+// กล่องเพิ่มชื่อต้องลอยเหนือฟอร์ม (Tailwind v2 ไม่รองรับ z-[10002] ต้องตั้งด้วย CSS จริง)
+assert(/#confirmDialog, #mxNameDialog \{\s*position: fixed; inset: 0; z-index: 10002;/.test(htmlLf), 'mxNameDialog ต้องมี z-index 10002 จริงใน CSS');
 assert(htmlLf.includes('data-mx-voucher="'), 'แต่ละแถวต้องมีปุ่มพิมพ์ใบเบิก');
 assert(htmlLf.includes("printMiscExpenseVoucher(voucherBtn.getAttribute('data-mx-voucher'))"));
 assert(/rows = billId \? miscExpenseCache\.filter\(function\(r\) \{ return String\(r\.bill_id \|\| ''\) === billId; \}\) : \[item\];/.test(htmlLf),
