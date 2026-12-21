@@ -146,6 +146,7 @@
        10001: imageViewer (lightbox ดูรูปเต็ม) — ต้องอยู่เหนือทุก modal ที่อาจเรียกมันมาเปิด
               (เช่น prApprovalModal) ไม่งั้นรูปจะเปิดขึ้นแต่ถูกบังจนมองไม่เห็น
        10002: confirm dialog (confirmDialog) — ต้องอยู่บนสุดเสมอ
+              และกล่องเพิ่มชื่อ (mxNameDialog) ที่เด้งจากฟอร์มค่าใช้จ่าย
     ────────────────────────────────────────────────────── */
     /* Tailwind v2 ไม่รองรับ arbitrary class เช่น z-[10002] / bg-slate-900/60
        จึงต้องกำหนด z-index และพื้นหลังของ overlay เหล่านี้ด้วย CSS จริง
@@ -508,7 +509,8 @@
       .nav-dropdown-panel,
       .nav-dropdown-panel.nav-dropdown-right { left: 0; right: 0; width: auto; min-width: 0; }
     }
-    #confirmDialog {
+    /* mxNameDialog = กล่องเพิ่มชื่อผู้เบิก/หัวหน้าแผนก เปิดจากในฟอร์มค่าใช้จ่าย (z-125) ต้องลอยเหนือฟอร์มเหมือน confirm */
+    #confirmDialog, #mxNameDialog {
       position: fixed; inset: 0; z-index: 10002;
       background: rgba(15, 23, 42, 0.6);
     }
