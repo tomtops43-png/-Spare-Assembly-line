@@ -82,7 +82,7 @@ function makeBackend(stock) {
     return u;
   }
   const env = {
-    SPARE_APP_CONFIG: { prHeaderSheetName: 'PRHeaders', prLinesSheetName: 'PRLines', prAuditSheetName: 'PRAudit', grLogSheetName: 'GRLog' },
+    SPARE_APP_CONFIG: { prHeaderSheetName: 'PRHeaders', prLinesSheetName: 'PRLines', prAuditSheetName: 'PRAudit', grLogSheetName: 'GRLog', itemAuditSheetName: 'ItemAudit' },
     SpreadsheetApp: { getActiveSpreadsheet: function() { return {}; } },
     getOrCreateSheet: function(ss, name) { sheets[name] = sheets[name] || makeSheet([]); return sheets[name]; },
     LockService: { getScriptLock: function() { return { waitLock: function() {}, releaseLock: function() {} }; } },
@@ -114,13 +114,13 @@ function makeBackend(stock) {
     'normalizePurchaseHistoryModel', 'isMeaningfulPurchaseHistoryModel', 'normalizePurchaseHistoryName',
     'getGrLogSheet', 'getPrGrCutoverAt', 'isPrGrSystemEnabled', 'prNowText', 'getPrGrSystemStatus', 'startPrGrSystem',
     'generatePrRunningId', 'prLineIsClosed', 'prLineOutstanding', 'prLineStatusFromQty', 'computePrHeaderStatus', 'prIsTracked',
-    'prLineRowToObject', 'refreshPrHeaderStatus', 'findPrLineRow', 'prLineMatchesReceivedPart', 'resolvePrReceiptForTransaction',
+    'prLineRowToObject', 'refreshPrHeaderStatus', 'findPrLineRow', 'prLineMatchesReceivedPart', 'prPartIdentityMatches', 'getItemAuditSheet', 'itemAuditRowToObject', 'listItemRenames', 'attachPrLineAliases', 'resolvePrReceiptForTransaction',
     'buildGrId', 'grLogRef', 'postPrGoodsReceipt', 'reversePrGoodsReceiptForLog', 'markPROrderedUnlocked', 'cancelPRUnlocked',
     'closePrLineUnlocked', 'prNetAmountById', 'listPRs', 'getPRDetail', 'grRowToObject', 'listGrRows', 'getGrLog', 'listOpenPrLines', 'getOpenPrLines',
     'listPendingPrPartKeys', 'runAutoPrJob', 'receivePrLineNonStockUnlocked', 'revertPRToPendingUnlocked'
   ];
   const src = [
-    grabVar('PR_HEADER_HEADERS', backend), grabVar('PR_LINE_HEADERS', backend), grabVar('PR_AUDIT_HEADERS', backend),
+    grabVar('PR_HEADER_HEADERS', backend), grabVar('PR_LINE_HEADERS', backend), grabVar('PR_AUDIT_HEADERS', backend), grabVar('ITEM_AUDIT_HEADERS', backend),
     grabVar('GR_LOG_HEADERS', backend), grabVar('PR_RECEIVABLE_STATUSES', backend), grabScalar('PR_GR_CUTOVER_PROP', backend),
     grabScalar('PR_ATTACH_MAX_FILES', backend), grabScalar('GR_NON_STOCK_SHEET', backend), grabVar('PR_REVERTIBLE_STATUSES', backend)
   ].concat(fnNames.map(function(n) { return grabFn(n, backend, 0); }))
@@ -505,3 +505,35 @@ console.log('Non-stock receive checks passed');
   assert.throws(function() { api.revertPRToPendingUnlocked({ authToken: 'tok-admin', pr_id: pr.pr_id, reason: 'x' }); }, /ถอยกลับไปรออนุมัติไม่ได้|มีของเข้าแล้ว/);
 })();
 console.log('Revert PR to pending checks passed');
+
+// ---- เปลี่ยน Part No. ใน Master หลังเปิด PR → ต้องยังเป็นของที่กำลังสั่ง รับเข้าได้ และ Auto-PR ไม่สั่งซ้ำ ----
+(function renamedModelKeepsOpenPr() {
+  const stock = [{ sheet: 'Main List Stock', no: '12', name: 'Cutter blade', model: 'CB-200X', unit: 'PCS', stock: 0, min: 5, unit_price: 50, line: 'STAR' }];
+  const api = makeBackend(stock);
+  api.startPrGrSystem({ authToken: 'tok-admin' });
+  const pr = api.createPRUnlocked({ authToken: 'tok-tech', line: 'STAR', lines_json: LINES });
+  api.approvePRUnlocked({ authToken: 'tok-admin', pr_id: pr.pr_id });
+  const audit = api.getItemAuditSheet();
+  function rename(ts, no, from, to) {
+    audit.appendRow([ts, 'admin', 'admin', 'Main List Stock', no, 'Cutter blade', to, 'UPDATE', 'รุ่น/Part No.', JSON.stringify({ model: from }), JSON.stringify({ model: to })]);
+  }
+  const find = function(model) { return api.getOpenPrLines({ authToken: 'tok-tech', part_name: 'Cutter blade', model: model }).lines.length; };
+  const newPart = { model: 'CB-200X', prId: pr.pr_id, prLineNo: 1 };
+
+  rename('2026-10-01 08:00:00', '12', 'CB-100', 'CB-OLD');  // ก่อนเปิด PR
+  rename('2026-10-07 11:00:00', '99', 'CB-100', 'CB-OTHER'); // อะไหล่คนละ NO
+  assert.strictEqual(find('CB-OLD'), 0, 'แก้ก่อนเปิด PR ไม่เกี่ยวกับใบนี้');
+  assert.strictEqual(find('CB-OTHER'), 0, 'คนละ NO ห้ามผูก');
+  assert.throws(function() { receive(api, newPart, 1, '2026-10-07 11:05:00'); }, /ไม่ตรงกับรายการใน PR/);
+
+  rename(new Date('2026-10-07T05:00:00Z'), 12, 'CB-100', 'CB-150'); // ชีตแปลงวันที่เป็น Date / NO เป็นตัวเลข
+  rename('2026-10-07 13:00:00', '12', 'CB-150', 'CB-200X');
+  assert.strictEqual(find('CB-200X'), 1, 'แก้สองทอดก็ยังตามเจอ');
+  assert.strictEqual(find('CB-150'), 0, 'รุ่นคั่นกลางไม่ค้าง');
+  assert.strictEqual(find('CB-100'), 1, 'รุ่นเดิมตามใบ PR ยังใช้ได้');
+  assert.strictEqual(api.listOpenPrLines({})[0].model, 'CB-100', 'ไม่แก้ข้อความเดิมในใบ PR');
+  assert.strictEqual(api.runAutoPrJob().created.length, 0, 'Auto-PR ต้องไม่สั่งซ้ำ');
+  assert.strictEqual(receive(api, newPart, 4, '2026-10-08 09:00:00').gr.qty_outstanding, 6, 'รับของด้วยรุ่นใหม่ตาม PR เดิมได้');
+})();
+
+console.log('PR → GR renamed-part checks passed');

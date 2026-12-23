@@ -4610,13 +4610,62 @@ function findPrLineRow(lData, lIdx, prId, lineNo) {
 }
 
 // อะไหล่ที่รับเข้าต้องเป็นตัวเดียวกับบรรทัดใน PR — เทียบรุ่น (ถ้ามีทั้งสองฝั่ง) ไม่งั้นเทียบชื่อ
+// (รวมรุ่น/ชื่อใหม่ที่ถูกแก้ใน Master หลังเปิด PR — ดู attachPrLineAliases)
 function prLineMatchesReceivedPart(lineObj, payload) {
+  if (prPartIdentityMatches(lineObj, payload)) return true;
+  return (lineObj.aliases || []).some(function(a) { return prPartIdentityMatches(a, payload); });
+}
+
+function prPartIdentityMatches(lineObj, payload) {
   var lineModelOk = isMeaningfulPurchaseHistoryModel(lineObj.model);
   var payModelOk = isMeaningfulPurchaseHistoryModel(payload.model);
   if (lineModelOk && payModelOk) {
     return normalizePurchaseHistoryModel(lineObj.model) === normalizePurchaseHistoryModel(payload.model);
   }
   return normalizePurchaseHistoryName(lineObj.part_name) === normalizePurchaseHistoryName(payload.partName);
+}
+
+// รายการ "เปลี่ยนชื่อ/รุ่น" ทั้งหมดจากทะเบียน ItemAudit เรียงเก่า → ใหม่
+// บรรทัด PR จดรุ่นไว้ ณ วันที่เปิดใบ พอแก้ Part No. ใน Master ทีหลังจะหากันไม่เจอ (ป้ายกำลังสั่งหาย/รับของไม่ได้/Auto-PR สั่งซ้ำ)
+function listItemRenames() {
+  try {
+    var values = getItemAuditSheet().getDataRange().getValues();
+    var out = [];
+    for (var i = 1; i < values.length; i += 1) {
+      var a = itemAuditRowToObject(values[i]);
+      if (a.action !== 'UPDATE' && a.action !== 'STOCK_EDIT') continue;
+      var o = a.old_values, n = a.new_values;
+      if (n.model === undefined && n.name === undefined) continue;
+      out.push({
+        at: normalizeLogTimestamp(values[i][0]), no: a.no.trim(),
+        from: { part_name: prStr(o.name !== undefined ? o.name : a.part_name), model: prStr(o.model !== undefined ? o.model : a.model) },
+        to: { part_name: prStr(n.name !== undefined ? n.name : a.part_name), model: prStr(n.model !== undefined ? n.model : a.model) }
+      });
+    }
+    return out;
+  } catch (err) {
+    Logger.log('listItemRenames warning: ' + (err && err.message ? err.message : err));
+    return [];
+  }
+}
+
+// เติม lineObj.aliases = ชื่อ/รุ่นปัจจุบันของอะไหล่ในบรรทัดนี้ — ไม่แก้ข้อความเดิมในใบ PR (เป็นเอกสารที่อนุมัติแล้ว)
+// นับเฉพาะการแก้หลังเปิด PR และต้องเป็น NO เดียวกัน (ถ้ามีเลขทั้งสองฝั่ง) กันไปผูกกับอะไหล่คนละตัว
+function attachPrLineAliases(lineObj, prCreatedAt, renames) {
+  var aliases = [];
+  var lineNo = prStr(lineObj.part_no).trim();
+  (renames || []).forEach(function(r) {
+    if (prCreatedAt && r.at < prCreatedAt) return;
+    if (lineNo && r.no && lineNo !== r.no) return;
+    var from = { partName: r.from.part_name, model: r.from.model };
+    var kept = aliases.filter(function(a) { return !prPartIdentityMatches(a, from); });
+    // แก้หลายรอบ A → B → C: B เป็นแค่ค่าคั่นกลาง เหลือแค่ C
+    if (kept.length === aliases.length && !prPartIdentityMatches(lineObj, from)) return;
+    aliases = kept;
+    if (!prPartIdentityMatches(lineObj, { partName: r.to.part_name, model: r.to.model })) aliases.push(r.to);
+  });
+  lineObj.aliases = aliases;
+  return lineObj;
 }
 
 // ตรวจก่อนแตะสต็อก (เรียกจาก processTransactionUnlocked) — ถ้าผิดต้องล้มทั้งรายการตั้งแต่ยังไม่เขียนอะไร
@@ -4653,6 +4702,9 @@ function resolvePrReceiptForTransaction(payload) {
   var lineObj = prLineRowToObject(lIdx, lData[lRow]);
   if (prLineIsClosed(lineObj.line_status)) throw new Error('รายการที่ ' + lineNo + ' ใน PR ' + prId + ' ถูกปิดยอดไปแล้ว');
   if (lineObj.qty_outstanding <= 0) throw new Error('รายการที่ ' + lineNo + ' ใน PR ' + prId + ' รับครบแล้ว');
+  if (!prLineMatchesReceivedPart(lineObj, payload)) {
+    attachPrLineAliases(lineObj, normalizeLogTimestamp(hData[hRow][hIdx.created_at]), listItemRenames());
+  }
   if (!prLineMatchesReceivedPart(lineObj, payload)) {
     throw new Error('อะไหล่ที่รับเข้าไม่ตรงกับรายการใน PR (' + lineObj.part_name + (lineObj.model ? ' / ' + lineObj.model : '') + ')');
   }
@@ -5131,12 +5183,14 @@ function listOpenPrLines(filter) {
   var lData = getPrLinesSheet().getDataRange().getValues();
   var lIdx = prIndexMap(lData[0]);
   var nowMs = new Date().getTime();
+  var renames = Object.keys(headers).length ? listItemRenames() : [];
   var out = [];
   for (var j = 1; j < lData.length; j += 1) {
     var h = headers[prStr(lData[j][lIdx.pr_id])];
     if (!h) continue;
     var ln = prLineRowToObject(lIdx, lData[j]);
     if (ln.qty_outstanding <= 0) continue;
+    attachPrLineAliases(ln, h.created_at, renames);
     if ((filter.part_name || filter.model) && !prLineMatchesReceivedPart(ln, { partName: filter.part_name, model: filter.model })) continue;
     var since = h.ordered_at || h.approved_at || h.created_at;
     var sinceMs = since ? new Date(String(since).replace(' ', 'T') + '+07:00').getTime() : NaN;
@@ -8410,8 +8464,9 @@ function listPendingPrPartKeys() {
   var hIdx = prIndexMap(hData[0]);
   // รออนุมัติ = นับทุกบรรทัด / ระบบ PR → รับของ: ใบที่อนุมัติแล้วแต่ของยังไม่ครบ ก็ถือว่า "สั่งอยู่แล้ว" เช่นกัน
   // (ไม่งั้น Auto-PR จะเสนอของที่รอส่งอยู่ซ้ำทุกเช้า และ Inbox จะขึ้นว่ายังไม่อยู่ใน PR)
-  var pendingIds = {}, openIds = {};
+  var pendingIds = {}, openIds = {}, createdAt = {};
   for (var i = 1; i < hData.length; i += 1) {
+    createdAt[String(hData[i][hIdx.pr_id])] = normalizeLogTimestamp(hData[i][hIdx.created_at]);
     var st = String(hData[i][hIdx.status]);
     if (st === 'PENDING') pendingIds[String(hData[i][hIdx.pr_id])] = true;
     else if (PR_RECEIVABLE_STATUSES.indexOf(st) > -1 && prIsTracked(hIdx, hData[i])) openIds[String(hData[i][hIdx.pr_id])] = true;
@@ -8422,10 +8477,14 @@ function listPendingPrPartKeys() {
   var lData = linesSheet.getDataRange().getValues();
   if (lData.length <= 1) return keys;
   var lIdx = prIndexMap(lData[0]);
+  var renames = listItemRenames();
   for (var j = 1; j < lData.length; j += 1) {
     var id = String(lData[j][lIdx.pr_id]);
-    var waiting = pendingIds[id] || (openIds[id] && prLineRowToObject(lIdx, lData[j]).qty_outstanding > 0);
-    if (waiting) keys[partKeyOf(lData[j][lIdx.part_name], lData[j][lIdx.model])] = true;
+    if (!pendingIds[id] && !openIds[id]) continue;
+    var ln = prLineRowToObject(lIdx, lData[j]);
+    if (!pendingIds[id] && ln.qty_outstanding <= 0) continue;
+    keys[partKeyOf(ln.part_name, ln.model)] = true;
+    attachPrLineAliases(ln, createdAt[id], renames).aliases.forEach(function(a) { keys[partKeyOf(a.part_name, a.model)] = true; });
   }
   return keys;
 }

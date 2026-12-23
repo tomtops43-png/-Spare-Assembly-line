@@ -1,9 +1,9 @@
 // การ์ดหน้า Stock ขึ้นป้าย "🚚 กำลังสั่ง" เมื่ออะไหล่ตัวนั้นมี PR ค้างรับในระบบติดตาม PR
 const { grabFn, grabVar, assert } = require('./_export-extract');
 
-const helpers = ['normPhText', 'normPhModel', 'isMeaningfulPhModel', 'ptFmtNum', 'ptOnOrderLinesForItem', 'ptOnOrderBadgeHtml'].map(function(n) { return grabFn(n); }).join('\n');
+const helpers = ['normPhText', 'normPhModel', 'isMeaningfulPhModel', 'ptFmtNum', 'ptOnOrderLinesForItem', 'ptCarryOnOrderAfterEdit', 'ptOnOrderBadgeHtml'].map(function(n) { return grabFn(n); }).join('\n');
 function build(open) {
-  return new Function('ptData', 'escHtml', grabVar('PT_STATUS') + ';\n' + helpers + '\nreturn { lines: ptOnOrderLinesForItem, badge: ptOnOrderBadgeHtml };')(
+  return new Function('ptData', 'escHtml', grabVar('PT_STATUS') + ';\n' + helpers + '\nreturn { lines: ptOnOrderLinesForItem, badge: ptOnOrderBadgeHtml, carry: ptCarryOnOrderAfterEdit };')(
     { open: open }, function(v) { return String(v); });
 }
 
@@ -55,3 +55,15 @@ console.log('stock-card-on-order-badge: OK');
 assert(/#quickIssueModal,\s*#quickReceiveModal\s*\{\s*z-index:\s*210;/.test(html), 'quick issue/receive modal มี z-index จริง');
 assert(grabFn('renderTable').includes('aspect-ratio:4/3;isolation:isolate;'), 'กล่องรูปการ์ดเดสก์ท็อป isolate ป้าย');
 assert(grabFn('renderMobileCards').includes('aspect-ratio:1/1;isolation:isolate;'), 'กล่องรูปการ์ดมือถือ isolate ป้าย');
+
+// เปลี่ยน Part No. แล้วป้ายต้องไม่หาย (ทั้งตอนกดบันทึกทันที และตอนโหลดใหม่จาก Backend ที่ส่ง aliases มา)
+const prox = { pr_id: 'PR-2612-001', line_no: 1, part_no: '55', part_name: 'PROXIMITY', model: 'E2E-X2D1', qty_outstanding: 2, unit: 'PCS', pr_status: 'ORDERED' };
+const renamed = { no: '55', name: 'PROXIMITY', model: 'E2E-X2MB1D8' };
+const ed = build([Object.assign({}, prox)]);
+assert.strictEqual(ed.badge(renamed, false), '');
+ed.carry({ no: 55, name: 'PROXIMITY', model: 'E2E-X2D1' }, renamed);
+assert(ed.badge(renamed, false).includes('กำลังสั่ง 2 PCS'), 'กดบันทึกแล้วป้ายตามไปรุ่นใหม่ทันที');
+assert(build([Object.assign({ aliases: [{ part_name: 'PROXIMITY', model: 'E2E-X2MB1D8' }] }, prox)]).badge(renamed, true).includes('กำลังสั่ง'), 'ใช้ aliases จาก Backend');
+const submitSrc = grabFn('submitEditModal');
+assert(submitSrc.indexOf('ptCarryOnOrderAfterEdit(oldItem, payload)') > -1 && submitSrc.indexOf('ptCarryOnOrderAfterEdit(oldItem, payload)') < submitSrc.indexOf('applyLocalItemEdit(oldItem, payload)'), 'ย้ายป้ายก่อนวาดการ์ดใหม่');
+assert.strictEqual(submitSrc.split('ptOnOrderFetch.at = 0').length, 3, 'บันทึกสำเร็จ/ไม่สำเร็จ ต้องดึงรายการค้างรับใหม่');
