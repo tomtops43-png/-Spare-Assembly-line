@@ -20402,9 +20402,21 @@ function inferRequestPriority(stock, min) {
       var open = (ptData && ptData.open) || [];
       if (!open.length || !item) return [];
       var itemModelOk = isMeaningfulPhModel(item.model);
-      return open.filter(function(l) {
+      function same(l) {
         if (itemModelOk && isMeaningfulPhModel(l.model)) return normPhModel(l.model) === normPhModel(item.model);
         return normPhText(l.part_name) === normPhText(item.name);
+      }
+      // aliases = ชื่อ/รุ่นใหม่ที่ถูกแก้ใน Master หลังเปิด PR (Backend ไล่จากทะเบียนการแก้ไข)
+      return open.filter(function(l) { return same(l) || (l.aliases || []).some(same); });
+    }
+    // แก้ชื่อ/รุ่นแล้วกดบันทึก → ป้ายกำลังสั่งต้องตามไปทันที ไม่หายระหว่างรอเซิร์ฟเวอร์ตอบ
+    function ptCarryOnOrderAfterEdit(oldItem, payload) {
+      if (!oldItem || payload.model === undefined || payload.name === undefined) return;
+      var after = ptOnOrderLinesForItem(payload);
+      ptOnOrderLinesForItem(oldItem).forEach(function(l) {
+        if (after.indexOf(l) !== -1) return;
+        if (l.part_no && String(l.part_no).trim() !== String(oldItem.no).trim()) return;
+        l.aliases = (l.aliases || []).concat([{ part_name: payload.name, model: payload.model }]);
       });
     }
     function ptOnOrderBadgeHtml(item, compact) {
@@ -24263,6 +24275,7 @@ function inferRequestPriority(stock, min) {
       editMessage.textContent = 'เข้าคิวบันทึกรายการแล้ว ระบบจะอัปโหลดต่อเบื้องหลัง';
       closeEditModal();
       // การ์ดเปลี่ยนตามค่าที่แก้ทันที ไม่ต้องรอคิวอัปโหลด + เซิร์ฟเวอร์ตอบ (หลายวินาที)
+      ptCarryOnOrderAfterEdit(oldItem, payload);
       applyLocalItemEdit(oldItem, payload);
       enqueueUploadJob({
         label: 'Edit #' + itemNo,
@@ -24291,9 +24304,11 @@ function inferRequestPriority(stock, min) {
           }).then(function(res){
             if (!res || res.status !== 'success') throw new Error((res && res.message) || 'บันทึกไม่สำเร็จ');
             setProgress(100);
+            ptOnOrderFetch.at = 0; // รุ่นอาจเปลี่ยน — ดึงรายการค้างรับใหม่
             loadPartsData();
           }).catch(function(err) {
             // แสดงค่าใหม่ไปก่อนแล้ว แต่บันทึกไม่ผ่าน — ดึงข้อมูลจริงจากเซิร์ฟเวอร์กลับมาแทน ไม่ให้ค้างค่าที่ไม่ได้บันทึก
+            ptOnOrderFetch.at = 0;
             loadPartsData({ skipCache: true });
             alert('บันทึก #' + itemNo + ' ไม่สำเร็จ: ' + (err && err.message ? err.message : err));
             throw err;
